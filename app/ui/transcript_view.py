@@ -1,0 +1,170 @@
+"""Live transcript. Final lines stay in the document; the current phrase sits underneath."""
+
+from __future__ import annotations
+
+import html
+import re
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget
+
+from app.stt.languages import badge_code, is_rtl
+from app.types import Segment, format_clock
+from app.ui.theme import Palette
+
+
+class TranscriptView(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._palette: Palette | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(8)
+        self.empty = QLabel(
+            "Press Start to transcribe what the computer is playing,\n"
+            "or switch to Microphone and dictate.\n\n"
+            "Speech is detected locally, then transcribed on this machine."
+        )
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        layout.addWidget(self.empty, 1)
+        self.browser = QTextBrowser()
+        self.browser.setOpenExternalLinks(False)
+        self.browser.setReadOnly(True)
+        self.browser.setFrameShape(QTextBrowser.Shape.NoFrame)
+        self.browser.document().setDocumentMargin(8)
+        self.browser.setVisible(False)
+        layout.addWidget(self.browser, 1)
+        self.interim = QLabel()
+        self.interim.setWordWrap(True)
+        self.interim.setVisible(False)
+        layout.addWidget(self.interim)
+
+    def set_palette(self, palette: Palette) -> None:
+        self._palette = palette
+        self.empty.setStyleSheet(f"color: {palette.muted}; font-size: 15px;")
+        self.interim.setStyleSheet(
+            f"color: {palette.interim}; font-size: 15px; font-style: italic; padding: 4px 8px;"
+        )
+
+    def show_transcript(
+        self,
+        segments: list[Segment],
+        *,
+        interim: str,
+        query: str,
+        timestamps: bool,
+        modes: bool,
+        languages: bool,
+        autoscroll: bool,
+    ) -> None:
+        palette = self._palette
+        filtered = _filter(segments, query)
+        has_body = bool(filtered) or bool(query)
+        self.empty.setVisible(not has_body)
+        self.browser.setVisible(has_body)
+        bar = self.browser.verticalScrollBar()
+        follow = autoscroll and (bar.maximum() - bar.value() < 48 or not self.browser.toPlainText())
+        previous = bar.value()
+        if has_body and palette is not None:
+            if not filtered:
+                body = f'<p style="color:{palette.muted};">No lines match that filter.</p>'
+            else:
+                hidden = max(0, len(filtered) - 3000)
+                visible = filtered[-3000:]
+                note = ""
+                if hidden:
+                    note = (
+                        f'<p style="color:{palette.faint};font-size:12px;">'
+                        f"Showing the latest 3000 matching lines. Export keeps the full transcript."
+                        f"</p>"
+                    )
+                parts = [note]
+                for segment in visible:
+                    parts.append(
+                        _paragraph(
+                            segment,
+                            palette,
+                            query=query,
+                            timestamps=timestamps,
+                            modes=modes,
+                            languages=languages,
+                        )
+                    )
+                body = "".join(parts)
+            self.browser.setHtml(body)
+            if follow:
+                bar.setValue(bar.maximum())
+            else:
+                bar.setValue(min(previous, bar.maximum()))
+        self.set_interim(interim, query)
+
+    def set_interim(self, interim: str, query: str) -> None:
+        show_interim = bool(interim.strip()) and (not query or query.casefold() in interim.casefold())
+        self.interim.setVisible(show_interim)
+        if show_interim:
+            self.interim.setText("Live  " + interim.strip())
+
+
+def displayed_text(segments: list[Segment], query: str) -> str:
+    return "\n".join(segment.text.strip() for segment in _filter(segments, query) if segment.text.strip())
+
+
+def _filter(segments: list[Segment], query: str) -> list[Segment]:
+    needle = query.strip().casefold()
+    if not needle:
+        return list(segments)
+    return [segment for segment in segments if needle in segment.text.casefold()]
+
+
+def _paragraph(
+    segment: Segment,
+    palette: Palette,
+    *,
+    query: str,
+    timestamps: bool,
+    modes: bool,
+    languages: bool,
+) -> str:
+    meta = []
+    if timestamps:
+        meta.append(f'<span style="color:{palette.faint};">{format_clock(segment.start)}</span>')
+    if modes:
+        if segment.mode == "pc":
+            meta.append(
+                f'<span style="background-color:{palette.teal_dim};color:{palette.teal};">&nbsp;PC&nbsp;</span>'
+            )
+        else:
+            meta.append(
+                f'<span style="background-color:{palette.mic_dim};color:{palette.mic};">&nbsp;Mic&nbsp;</span>'
+            )
+    if languages and segment.language:
+        meta.append(
+            f'<span style="background-color:{palette.chip};color:{palette.muted};">&nbsp;{html.escape(badge_code(segment.language))}&nbsp;</span>'
+        )
+    meta_html = " &nbsp; ".join(meta)
+    text_html = _highlight(segment.text.strip(), query, palette)
+    direction = "rtl" if is_rtl(segment.language) else "ltr"
+    align = "right" if direction == "rtl" else "left"
+    meta_block = f'<p style="margin:0 0 4px 0;">{meta_html}</p>' if meta_html else ""
+    return (
+        f"{meta_block}"
+        f'<p dir="{direction}" align="{align}" style="margin:0 0 16px 0;font-size:16px;line-height:140%;">'
+        f"{text_html}</p>"
+    )
+
+
+def _highlight(text: str, query: str, palette: Palette) -> str:
+    if not query.strip():
+        return html.escape(text).replace("\n", "<br/>")
+    pattern = re.compile(re.escape(query.strip()), re.IGNORECASE)
+    pieces = []
+    last = 0
+    for match in pattern.finditer(text):
+        pieces.append(html.escape(text[last : match.start()]))
+        pieces.append(
+            f'<span style="background-color:{palette.highlight};">{html.escape(match.group())}</span>'
+        )
+        last = match.end()
+    pieces.append(html.escape(text[last:]))
+    return "".join(pieces).replace("\n", "<br/>")

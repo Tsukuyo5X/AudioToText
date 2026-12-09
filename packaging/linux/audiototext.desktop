@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=AudioToText
+GenericName=Speech to Text
+Comment=Local multilingual speech to text
+Exec=AudioToText
+Icon=audiototext
+Terminal=false
+Categories=AudioVideo;Audio;
+StartupWMClass=AudioToText

@@ -1,0 +1,6 @@
+# Optional. Enables the expandable MMS backend for 1,100+ languages.
+# Install into the project virtual environment:
+#   pip install -r requirements-mms.txt
+torch>=2.2.0
+transformers>=4.40.0
+accelerate>=0.28.0

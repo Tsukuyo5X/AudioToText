@@ -1,0 +1,29 @@
+[project]
+name = "audiototext"
+version = "1.0.0"
+description = "Local multilingual speech-to-text for Windows, macOS, and Linux."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6.0",
+    "numpy>=1.24",
+    "sounddevice>=0.4.6",
+    "faster-whisper>=1.1.0",
+    "onnxruntime>=1.16.0",
+    "huggingface_hub>=0.23.0",
+    "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+macos = ["mlx-whisper>=0.4.2"]
+mms = ["torch>=2.2.0", "transformers>=4.40.0", "accelerate>=0.28.0"]
+
+[project.scripts]
+audiototext = "app.main:main"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"

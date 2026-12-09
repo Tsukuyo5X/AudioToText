@@ -1,0 +1,2 @@
+# Apple Silicon only. Setup installs this on arm64 Macs for Metal inference.
+mlx-whisper>=0.4.2
