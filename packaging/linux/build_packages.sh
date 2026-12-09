@@ -28,6 +28,7 @@ chmod +x "$APPDIR/usr/bin/AudioToText"
 cp "$ROOT/packaging/linux/audiototext.desktop" "$APPDIR/audiototext.desktop"
 cp "$ROOT/packaging/linux/audiototext.desktop" "$APPDIR/usr/share/applications/audiototext.desktop"
 
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
 python - <<'PY'
 from pathlib import Path
 import shutil
@@ -97,9 +98,9 @@ dpkg-deb --build "$DEBROOT" "$STAGE/AudioToText.deb"
 if command -v rpmbuild >/dev/null 2>&1; then
   RPMROOT="$STAGE/rpmbuild"
   mkdir -p "$RPMROOT"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-  mkdir -p "$RPMROOT/BUILD/usr/bin" "$RPMROOT/BUILD/usr/share/applications"
-  cp "$ROOT/dist/AudioToText" "$RPMROOT/BUILD/usr/bin/AudioToText"
-  cp "$ROOT/packaging/linux/audiototext.desktop" "$RPMROOT/BUILD/usr/share/applications/audiototext.desktop"
+  cp "$ROOT/dist/AudioToText" "$RPMROOT/SOURCES/AudioToText"
+  cp "$ROOT/packaging/linux/audiototext.desktop" "$RPMROOT/SOURCES/audiototext.desktop"
+  chmod 755 "$RPMROOT/SOURCES/AudioToText"
   cat > "$RPMROOT/SPECS/audiototext.spec" <<'EOF'
 Name: audiototext
 Version: 1.0.0
@@ -108,13 +109,16 @@ Summary: Local multilingual speech to text
 License: Other
 BuildArch: x86_64
 
+%global debug_package %{nil}
+%global _build_id_links none
+
 %description
 Transcribe PC audio or a microphone on this computer.
 
 %install
 mkdir -p %{buildroot}/usr/bin %{buildroot}/usr/share/applications
-cp -a %{_builddir}/usr/bin/AudioToText %{buildroot}/usr/bin/AudioToText
-cp -a %{_builddir}/usr/share/applications/audiototext.desktop %{buildroot}/usr/share/applications/audiototext.desktop
+cp -a %{_sourcedir}/AudioToText %{buildroot}/usr/bin/AudioToText
+cp -a %{_sourcedir}/audiototext.desktop %{buildroot}/usr/share/applications/audiototext.desktop
 
 %files
 /usr/bin/AudioToText

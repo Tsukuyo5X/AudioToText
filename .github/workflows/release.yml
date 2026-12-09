@@ -4,12 +4,19 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag that receives the packages
+        required: true
+        default: v1.0.0
 
 permissions:
   contents: write
 
 jobs:
   macos:
+    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,8 +28,9 @@ jobs:
       - name: Upload macOS packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release upload "${{ github.ref_name }}" \
+          gh release upload "$RELEASE_TAG" \
             release/macos/AudioToText.dmg \
             release/macos/AudioToText.pkg \
             --clobber
@@ -43,7 +51,8 @@ jobs:
       - name: Upload Linux packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           shopt -s nullglob
           files=(release/linux/AudioToText.AppImage release/linux/AudioToText.deb release/linux/AudioToText.rpm)
-          gh release upload "${{ github.ref_name }}" "${files[@]}" --clobber
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
