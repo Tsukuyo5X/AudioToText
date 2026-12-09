@@ -1,0 +1,49 @@
+name: Release packages
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build app, disk image, and installer
+        run: bash packaging/macos/build_packages.sh
+      - name: Upload macOS packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ github.ref_name }}" \
+            release/macos/AudioToText.dmg \
+            release/macos/AudioToText.pkg \
+            --clobber
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y libfuse2 rpm
+      - name: Build AppImage, deb, and rpm
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: bash packaging/linux/build_packages.sh
+      - name: Upload Linux packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          files=(release/linux/AudioToText.AppImage release/linux/AudioToText.deb release/linux/AudioToText.rpm)
+          gh release upload "${{ github.ref_name }}" "${files[@]}" --clobber

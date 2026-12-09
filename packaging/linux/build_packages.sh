@@ -58,6 +58,7 @@ exec "$HERE/usr/bin/AudioToText" "$@"
 EOF
 chmod +x "$APPDIR/AppRun"
 
+export APPIMAGE_EXTRACT_AND_RUN=1
 if ! command -v appimagetool >/dev/null 2>&1; then
   mkdir -p "$ROOT/.cache"
   TOOL="$ROOT/.cache/appimagetool"
@@ -104,7 +105,7 @@ Name: audiototext
 Version: 1.0.0
 Release: 1
 Summary: Local multilingual speech to text
-License: MIT
+License: Other
 BuildArch: x86_64
 
 %description
