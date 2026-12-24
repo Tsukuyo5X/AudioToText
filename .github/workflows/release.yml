@@ -10,13 +10,19 @@ on:
         description: Release tag that receives the packages
         required: true
         default: v1.1.0
+      platform:
+        description: Packages to rebuild
+        type: choice
+        options: [both, macos, linux]
+        default: both
 
 permissions:
   contents: write
 
 jobs:
   macos:
-    runs-on: macos-latest
+    if: inputs.platform != 'linux'
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,6 +50,7 @@ jobs:
             --clobber
 
   linux:
+    if: inputs.platform != 'macos'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
