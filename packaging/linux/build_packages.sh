@@ -67,7 +67,7 @@ if ! command -v appimagetool >/dev/null 2>&1; then
     curl -L "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$TOOL"
     chmod +x "$TOOL"
   fi
-  ARCH="$(uname -m)" appimagetool "$APPDIR" "$STAGE/AudioToText.AppImage" || "$TOOL" "$APPDIR" "$STAGE/AudioToText.AppImage"
+  ARCH="$(uname -m)" "$TOOL" "$APPDIR" "$STAGE/AudioToText.AppImage"
 else
   ARCH="$(uname -m)" appimagetool "$APPDIR" "$STAGE/AudioToText.AppImage"
 fi
@@ -84,7 +84,7 @@ fi
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: audiototext
-Version: 1.0.0
+Version: 1.1.0
 Section: sound
 Priority: optional
 Architecture: ${ARCH}
@@ -103,12 +103,13 @@ if command -v rpmbuild >/dev/null 2>&1; then
   chmod 755 "$RPMROOT/SOURCES/AudioToText"
   cat > "$RPMROOT/SPECS/audiototext.spec" <<'EOF'
 Name: audiototext
-Version: 1.0.0
+Version: 1.1.0
 Release: 1
 Summary: Local multilingual speech to text
 License: Other
 BuildArch: x86_64
 
+%global __strip /bin/true
 %global debug_package %{nil}
 %global _build_id_links none
 

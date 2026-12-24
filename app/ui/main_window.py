@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from app.audio.devices import AudioDevice, list_devices
 from app.audio.errors import empty_device_hint
-from app.export.writers import copy_text, to_markdown, to_srt, to_txt
+from app.export.writers import copy_text, to_json, to_markdown, to_srt, to_txt, to_vtt
 from app.paths import asset_path
 from app.settings_store import load_settings, save_settings
 from app.stt.compute import detect_compute
@@ -180,6 +180,10 @@ class MainWindow(QMainWindow):
         action_row.addWidget(self.start_button)
         action_row.addWidget(self.pause_button)
         action_row.addWidget(self.stop_button)
+        self.import_button = QPushButton("Transcribe file…")
+        self.import_button.setToolTip("Open a local audio or video recording (Ctrl+O)")
+        self.import_button.clicked.connect(self._choose_file)
+        action_row.addWidget(self.import_button)
         self.meter = LevelMeter()
         action_row.addWidget(self.meter, 1)
         layout.addLayout(action_row)
@@ -221,7 +225,8 @@ class MainWindow(QMainWindow):
         self.clear_button.clicked.connect(self._clear)
         self.save_button = QPushButton("Save")
         self.save_menu = QMenu(self)
-        for label, kind in (("Text (.txt)", "txt"), ("Markdown (.md)", "md"), ("SubRip (.srt)", "srt")):
+        for label, kind in (("Text (.txt)", "txt"), ("Markdown (.md)", "md"), ("SubRip (.srt)", "srt"),
+                            ("WebVTT (.vtt)", "vtt"), ("JSON (.json)", "json")):
             action = QAction(label, self)
             action.triggered.connect(lambda checked=False, value=kind: self._export(value))
             self.save_menu.addAction(action)
@@ -251,6 +256,8 @@ class MainWindow(QMainWindow):
         meter_timer = QTimer(self)
         meter_timer.timeout.connect(self.meter.tick)
         meter_timer.start(33)
+        open_shortcut = QShortcut(QKeySequence.StandardKey.Open, self)
+        open_shortcut.activated.connect(self.import_button.click)
         find_shortcut = QShortcut(QKeySequence("Ctrl+F"), self)
         find_shortcut.activated.connect(self.search.setFocus)
         copy_shortcut = QShortcut(QKeySequence("Ctrl+Shift+C"), self)
@@ -294,6 +301,7 @@ class MainWindow(QMainWindow):
         mode = self.settings["mode"]
         self._device_token += 1
         token = self._device_token
+        self._devices = []
         self.device_box.clear()
         self.device_box.addItem("Looking for devices…", None)
         self.refresh_button.setEnabled(False)
@@ -313,7 +321,9 @@ class MainWindow(QMainWindow):
         self._devices = list(devices)
         self.device_box.blockSignals(True)
         self.device_box.clear()
-        if not self._devices:
+        if not self._devices and self._state != "idle":
+            self.device_box.addItem("No devices found", None)
+        elif not self._devices:
             self.device_box.addItem("No devices found", None)
             hint = error or empty_device_hint(mode, _platform())
             self.banner.set_message("warning", hint)
@@ -346,7 +356,23 @@ class MainWindow(QMainWindow):
                 return device
         return self._devices[0] if self._devices else None
 
-    def _start_or_resume(self) -> None:
+    def _choose_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Transcribe recording", "",
+            "Recordings (*.wav *.mp3 *.m4a *.ogg *.opus *.aac *.flac *.mp4 *.mkv *.webm *.mov *.avi);;All files (*)",
+        )
+        if not path:
+            return
+        if self.segments and QMessageBox.question(
+            self, "Append recording?",
+            "Append this file after the current transcript? For subtitles starting at zero, cancel and clear the transcript first.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        self._start_or_resume(recording=Path(path))
+
+    def _start_or_resume(self, *, recording: Path | None = None) -> None:
         if self._state == "paused":
             self._state = "listening"
             self._set_controls()
@@ -355,7 +381,7 @@ class MainWindow(QMainWindow):
         if self._state != "idle":
             return
         device = self._current_device()
-        if device is None:
+        if device is None and recording is None:
             self.banner.set_message("error", empty_device_hint(self.settings["mode"], _platform()))
             return
         if self.settings["backend"] == "mms" and self.settings["language"] == "auto":
@@ -375,20 +401,24 @@ class MainWindow(QMainWindow):
             )
             self._open_models()
             return
-        key = "device_pc" if self.settings["mode"] == "pc" else "device_mic"
-        self.settings[key] = device.id
-        self._save()
+        if recording is None:
+            key = "device_pc" if self.settings["mode"] == "pc" else "device_mic"
+            self.settings[key] = device.id
+            self._save()
+        elif not self.segments:
+            self.pipeline.reset_clock()
         self.banner.clear_message()
         self._state = "loading"
         self._set_controls()
         self.status_label.setText("Loading speech model…")
         self.pipeline.set_language(self.settings["language"])
         self.pipeline.start(
-            device,
-            self.settings["mode"],
+            None if recording else device,
+            "file" if recording else self.settings["mode"],
             model_id,
             self.settings["backend"],
             self.settings["language"],
+            recording=recording,
         )
 
     def _pause(self) -> None:
@@ -400,7 +430,7 @@ class MainWindow(QMainWindow):
         self.pipeline.pause()
 
     def _stop(self) -> None:
-        if self._state not in {"listening", "paused", "loading"}:
+        if self._state not in {"listening", "paused", "loading", "file"}:
             return
         self._state = "stopping"
         self._set_controls()
@@ -408,6 +438,10 @@ class MainWindow(QMainWindow):
         self.pipeline.stop()
 
     def _on_status(self, text: str) -> None:
+        if self._state == "stopping":
+            return
+        if text.startswith("Transcribing file"):
+            self._state = "file"
         self.status_label.setText(text)
         if text.startswith("Loading") or text.startswith("Preparing"):
             self._state = "loading"
@@ -434,26 +468,38 @@ class MainWindow(QMainWindow):
     def _on_segment(self, segment: Segment) -> None:
         self.segments.append(segment)
         self.interim = ""
-        self._update_counts()
-        self._render()
+        if self.search.text().strip() or not 1 < len(self.segments) <= 3000:
+            self._render()
+            return
+        self.transcript.set_interim("", "")
+        self.transcript.append_line(
+            segment, timestamps=self.time_check.isChecked(), modes=self.mode_check.isChecked(),
+            languages=self.lang_check.isChecked(), autoscroll=self.scroll_check.isChecked(),
+        )
+        line = segment.text.strip()
+        self._words += _word_count(line)
+        self._chars += len(line) + 1
+        self.count_label.setText(f"{self._words} words · {self._chars} characters")
 
     def _set_controls(self) -> None:
         idle = self._state == "idle"
         listening = self._state == "listening"
         paused = self._state == "paused"
         loading = self._state == "loading"
+        self.import_button.setEnabled(idle)
+        self.clear_button.setEnabled(idle)
         self.mode_switch.set_enabled(idle)
         self.device_box.setEnabled(idle)
         self.refresh_button.setEnabled(idle)
         self.start_button.setEnabled(idle or paused)
         self.start_button.setText("Resume" if paused else "Loading…" if loading else "Start")
         self.pause_button.setEnabled(listening)
-        self.stop_button.setEnabled(listening or paused or loading)
+        self.stop_button.setEnabled(listening or paused or loading or self._state == "file")
         if listening:
             self.dot.set_color(self.palette.teal)
         elif paused:
             self.dot.set_color(self.palette.warning)
-        elif loading:
+        elif loading or self._state == "file":
             self.dot.set_color(self.palette.accent)
         else:
             self.dot.set_color(self.palette.faint)
@@ -576,7 +622,6 @@ class MainWindow(QMainWindow):
         self.segments.clear()
         self.interim = ""
         self.pipeline.reset_clock()
-        self._update_counts()
         self._render()
 
     def _export(self, kind: str) -> None:
@@ -588,6 +633,8 @@ class MainWindow(QMainWindow):
             "txt": "Text (*.txt)",
             "md": "Markdown (*.md)",
             "srt": "SubRip (*.srt)",
+            "vtt": "WebVTT (*.vtt)",
+            "json": "JSON (*.json)",
         }
         stamp = _stamp()
         path, _selected = QFileDialog.getSaveFileName(
@@ -600,14 +647,18 @@ class MainWindow(QMainWindow):
             return
         if not path.lower().endswith(f".{kind}"):
             path += f".{kind}"
-        body = {"txt": to_txt, "md": to_markdown, "srt": to_srt}[kind](segments)
-        Path(path).write_text(body, encoding="utf-8")
+        body = {"txt": to_txt, "md": to_markdown, "srt": to_srt, "vtt": to_vtt, "json": to_json}[kind](segments)
+        try:
+            Path(path).write_text(body, encoding="utf-8")
+        except OSError as exc:
+            self.banner.set_message("error", f"Could not save transcript. {exc}")
+            return
         self.banner.set_message("success", f"Saved {Path(path).name}")
 
     def _update_counts(self) -> None:
         text = displayed_text(self._visible_segments(), "")
-        words = _word_count(text)
-        chars = len(text)
+        self._words = words = _word_count(text)
+        self._chars = chars = len(text)
         shown = len(self._visible_segments())
         total = len(self.segments)
         if self.search.text().strip() and total != shown:

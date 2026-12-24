@@ -9,14 +9,13 @@ on:
       tag:
         description: Release tag that receives the packages
         required: true
-        default: v1.0.0
+        default: v1.1.0
 
 permissions:
   contents: write
 
 jobs:
   macos:
-    if: github.event_name == 'push'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +24,15 @@ jobs:
           python-version: "3.12"
       - name: Build app, disk image, and installer
         run: bash packaging/macos/build_packages.sh
+      - name: Test and launch packaged app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          AUDIOTOTEXT_SMOKE: "1"
+        run: |
+          .venv/bin/python -m unittest discover -s tests -v
+          release/macos/AudioToText.app/Contents/MacOS/AudioToText
+          hdiutil verify release/macos/AudioToText.dmg
+          pkgutil --payload-files release/macos/AudioToText.pkg | grep 'Contents/MacOS/AudioToText$'
       - name: Upload macOS packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -43,11 +51,24 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install packaging tools
-        run: sudo apt-get update && sudo apt-get install -y libfuse2 rpm
+        run: sudo apt-get update && sudo apt-get install -y libfuse2 rpm cpio libportaudio2 libpulse0 libegl1 libxkbcommon0
       - name: Build AppImage, deb, and rpm
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: bash packaging/linux/build_packages.sh
+      - name: Test and launch packaged app
+        env:
+          QT_QPA_PLATFORM: offscreen
+          AUDIOTOTEXT_SMOKE: "1"
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          .venv/bin/python -m unittest discover -s tests -v
+          release/linux/AudioToText.AppImage
+          dpkg-deb -x release/linux/AudioToText.deb build/check-deb
+          cmp dist/AudioToText build/check-deb/usr/bin/AudioToText
+          mkdir build/check-rpm
+          (cd build/check-rpm && rpm2cpio ../../release/linux/AudioToText.rpm | cpio -id)
+          cmp dist/AudioToText build/check-rpm/usr/bin/AudioToText
       - name: Upload Linux packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

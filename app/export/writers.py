@@ -89,4 +89,24 @@ def _mode_label(mode: str) -> str:
         return "PC"
     if mode == "mic":
         return "Mic"
-    return mode
+    return "File" if mode == "file" else mode
+
+
+def to_vtt(segments: list[Segment]) -> str:
+    from html import escape
+
+    blocks = ["WEBVTT"]
+    for segment in segments:
+        text = " ".join(segment.text.splitlines()).strip()
+        if text:
+            start = format_srt_time(segment.start).replace(",", ".")
+            end = format_srt_time(max(segment.end, segment.start + 0.2)).replace(",", ".")
+            blocks.append(f"{start} --> {end}\n{escape(text, quote=False)}")
+    return "\n\n".join(blocks) + "\n\n"
+
+
+def to_json(segments: list[Segment]) -> str:
+    import json
+    from dataclasses import asdict
+
+    return json.dumps([asdict(s) for s in segments], ensure_ascii=False, indent=2) + "\n"

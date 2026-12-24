@@ -146,7 +146,9 @@ class FasterWhisperRecognizer:
         else:
             attempts.append(("cpu", compute.compute_type or "int8"))
         last: Exception | None = None
-        threads = max(1, (os.cpu_count() or 4) - 1)
+        # One phrase at a time. Too many OpenMP workers can make decoding
+        # slower on high-core-count machines and starve capture and the UI.
+        threads = min(6, max(1, (os.cpu_count() or 4) - 1))
         for device, compute_type in attempts:
             try:
                 self.model = WhisperModel(

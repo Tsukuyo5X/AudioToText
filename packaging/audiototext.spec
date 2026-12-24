@@ -35,17 +35,16 @@ hiddenimports = [
     "av",
 ]
 
-_sounddevice_data = ROOT / ".venv" / "Lib" / "site-packages" / "_sounddevice_data"
+_sounddevice_data = Path(sys.prefix) / "Lib" / "site-packages" / "_sounddevice_data"
 if sys.platform != "win32":
-    _sounddevice_data = ROOT / ".venv" / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages" / "_sounddevice_data"
+    _sounddevice_data = Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages" / "_sounddevice_data"
 if _sounddevice_data.is_dir():
     datas.append((str(_sounddevice_data), "_sounddevice_data"))
 
-_rocm_bin = ROOT / ".venv" / "Lib" / "site-packages" / "_rocm_sdk_libraries_custom" / "bin"
+_rocm_bin = Path(sys.prefix) / "Lib" / "site-packages" / "_rocm_sdk_libraries_custom" / "bin"
 if not _rocm_bin.is_dir():
     _rocm_bin = (
-        ROOT
-        / ".venv"
+        Path(sys.prefix)
         / "lib"
         / f"python{sys.version_info.major}.{sys.version_info.minor}"
         / "site-packages"
@@ -153,8 +152,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "AudioToText",
             "CFBundleDisplayName": "AudioToText",
-            "CFBundleShortVersionString": "1.0.0",
-            "CFBundleVersion": "1.0.0",
+            "CFBundleShortVersionString": "1.1.0",
+            "CFBundleVersion": "1.1.0",
             "NSMicrophoneUsageDescription": "AudioToText uses the microphone for dictation.",
             "NSScreenCaptureUsageDescription": "AudioToText captures system audio from the speakers. Video is not saved.",
             "LSMinimumSystemVersion": "13.0",

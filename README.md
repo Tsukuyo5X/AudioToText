@@ -1,5 +1,15 @@
 # AudioToText
 
+[Download the latest release](https://github.com/Tsukuyo5X/AudioToText/releases/latest)
+
+## New in 1.1
+
+Use **Transcribe file** (Ctrl+O or Command+O) to open a local recording without playing it through the speakers. Common formats include WAV, MP3, FLAC, M4A, MP4, MOV, MKV and WebM. The app reads the first audio track in chunks and detects speech locally. The status line shows the recording position. Stop keeps completed phrases.
+
+File imports append to the existing timeline after confirmation. For standalone captions, save your previous work and clear it first. Timestamps follow decoded audio, so a video with a delayed soundtrack may need a subtitle offset. Choose **Save → WebVTT** for captions without badges, or **JSON** for an array of phrases with start and end in seconds, text, language and mode. A search filter limits exports to matching phrases.
+
+## Overview
+
 AudioToText turns computer audio or microphone speech into text on your own machine. It runs on Windows, macOS, and Linux. Transcription stays local: there is no account, no API key, and no cloud speech service.
 
 The window has two capture modes:

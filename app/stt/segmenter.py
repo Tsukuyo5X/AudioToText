@@ -87,7 +87,7 @@ class Segmenter:
             job = self._finalize(trim_silence=self.silence_samples >= self.end_silence)
             return [job] if job is not None else []
 
-        if self.since_interim >= self.interim_every and self.speech_samples >= self.min_speech:
+        if self.interim_every and self.since_interim >= self.interim_every and self.speech_samples >= self.min_speech:
             audio = self._copy_audio(trim_silence=False)
             self.since_interim = 0
             if audio.size:

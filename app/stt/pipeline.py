@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import queue
 import sys
 import threading
@@ -15,14 +16,15 @@ from PySide6.QtCore import QObject, Signal
 from app.audio.capture import CaptureSession
 from app.audio.devices import AudioDevice
 from app.audio.errors import hint_for_capture_error
+from app.audio.media import media_frames
 from app.audio.resample import StreamResampler
 from app.stt.clock import SessionClock
 from app.stt.engine import SpeechEngine, explain_model_error
 from app.stt.hallucination import acceptable_transcript
 from app.stt.languages import get_language
-from app.stt.segmenter import Segmenter, SpeechJob
-from app.stt.vad import FRAME, StreamingVAD
-from app.types import Segment
+from app.stt.segmenter import Segmenter, SegmenterConfig, SpeechJob
+from app.stt.vad import FRAME, RATE, StreamingVAD
+from app.types import Segment, format_clock
 
 log = logging.getLogger(__name__)
 
@@ -69,9 +71,10 @@ class Pipeline(QObject):
     def set_language(self, code: str | None) -> None:
         self._language = None if not code or code == "auto" else code
 
-    def start(self, device: AudioDevice, mode: str, model_id: str, backend: str, language: str | None) -> None:
+    def start(self, device: AudioDevice | None, mode: str, model_id: str, backend: str, language: str | None, *, recording: Path | None = None) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
+        self._recording = recording
         self._device = device
         self._mode = mode
         self._model_id = model_id
@@ -108,6 +111,7 @@ class Pipeline(QObject):
         self.clock.reset()
 
     def shutdown(self) -> None:
+        self._cancel.set()
         self._capture.stop()
         self._commands.put(("stop",))
         thread = self._thread
@@ -127,6 +131,9 @@ class Pipeline(QObject):
             vad = StreamingVAD()
             if self._cancel.is_set():
                 return
+            if self._recording is not None:
+                self._import_file(self._recording, vad)
+                return
             segmenter = Segmenter(self.clock.now)
             state = _AudioState()
             self._vad_speaking = False
@@ -143,6 +150,34 @@ class Pipeline(QObject):
             self.level_changed.emit(0.0)
             self.interim_text.emit("")
             self.session_ended.emit()
+
+    def _import_file(self, path: Path, vad: StreamingVAD) -> None:
+        offset = self.clock.now()
+        samples = 0
+        last = -1
+        segmenter = Segmenter(lambda: offset + samples / RATE, SegmenterConfig(interim_s=0))
+        self.status_changed.emit("Transcribing file…")
+        try:
+            for frame, valid, duration in media_frames(path, self._cancel.is_set):
+                samples += valid
+                elapsed = samples / RATE
+                if int(elapsed) != last:
+                    last = int(elapsed)
+                    progress = f" / {format_clock(duration)}" if duration > 0 else ""
+                    self.status_changed.emit(f"Transcribing file · {format_clock(elapsed)}{progress}")
+                for job in segmenter.push(frame, self._mark_speech(vad.probability(frame))):
+                    self._transcribe(job)
+            if not self._cancel.is_set():
+                final = segmenter.flush()
+                if final:
+                    self._transcribe(final)
+                self.status_changed.emit("File complete")
+        except Exception as exc:
+            log.exception("File transcription failed")
+            self.error_occurred.emit(f"Could not transcribe the recording. {exc}")
+            self.status_changed.emit("File incomplete")
+        finally:
+            self.clock.advance(samples / RATE)
 
     def _loop(self, segmenter: Segmenter, vad: StreamingVAD, state: _AudioState) -> None:
         pause_requested = False
@@ -255,12 +290,13 @@ class Pipeline(QObject):
                 beam_size=1 if job.kind == "interim" else self._final_beam(),
             )
         except Exception as exc:
+            if self._mode == "file":
+                raise
             log.exception("A phrase failed")
             if not self._skip_warned:
                 self._skip_warned = True
                 self.notice.emit(f"A phrase could not be transcribed. {exc}")
-            if job.kind == "interim":
-                self.interim_text.emit("")
+            self.interim_text.emit("")
             return
         if recognition is None or not acceptable_transcript(
             recognition.text,
@@ -268,8 +304,7 @@ class Pipeline(QObject):
             avg_logprob=recognition.avg_logprob,
             compression_ratio=recognition.compression_ratio,
         ):
-            if job.kind == "interim":
-                self.interim_text.emit("")
+            self.interim_text.emit("")
             return
         if job.kind == "interim":
             self.interim_text.emit(recognition.text.strip())

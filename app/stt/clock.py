@@ -29,6 +29,10 @@ class SessionClock:
                 return self._elapsed
             return self._elapsed + (time.monotonic() - self._mark)
 
+    def advance(self, seconds: float) -> None:
+        with self._lock:
+            self._elapsed += seconds
+
     def reset(self) -> None:
         with self._lock:
             running = self._mark is not None

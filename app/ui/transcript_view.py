@@ -22,7 +22,7 @@ class TranscriptView(QWidget):
         layout.setSpacing(8)
         self.empty = QLabel(
             "Press Start to transcribe what the computer is playing,\n"
-            "or switch to Microphone and dictate.\n\n"
+            "switch to Microphone, or open a recording with Transcribe file.\n\n"
             "Speech is detected locally, then transcribed on this machine."
         )
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -36,6 +36,7 @@ class TranscriptView(QWidget):
         self.browser.setVisible(False)
         layout.addWidget(self.browser, 1)
         self.interim = QLabel()
+        self.interim.setTextFormat(Qt.TextFormat.PlainText)
         self.interim.setWordWrap(True)
         self.interim.setVisible(False)
         layout.addWidget(self.interim)
@@ -99,6 +100,20 @@ class TranscriptView(QWidget):
                 bar.setValue(min(previous, bar.maximum()))
         self.set_interim(interim, query)
 
+    def append_line(self, segment, *, timestamps, modes, languages, autoscroll):
+        """Append without replacing the document or disrupting a text selection."""
+        from PySide6.QtGui import QTextCursor
+
+        bar = self.browser.verticalScrollBar()
+        previous = bar.value()
+        follow = autoscroll and bar.maximum() - previous < 48
+        cursor = QTextCursor(self.browser.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertBlock()
+        cursor.insertHtml(_paragraph(segment, self._palette, query="", timestamps=timestamps,
+                                     modes=modes, languages=languages))
+        bar.setValue(bar.maximum() if follow else previous)
+
     def set_interim(self, interim: str, query: str) -> None:
         show_interim = bool(interim.strip()) and (not query or query.casefold() in interim.casefold())
         self.interim.setVisible(show_interim)
@@ -130,7 +145,9 @@ def _paragraph(
     if timestamps:
         meta.append(f'<span style="color:{palette.faint};">{format_clock(segment.start)}</span>')
     if modes:
-        if segment.mode == "pc":
+        if segment.mode == "file":
+            meta.append(f'<span style="background-color:{palette.chip};color:{palette.accent};">&nbsp;File&nbsp;</span>')
+        elif segment.mode == "pc":
             meta.append(
                 f'<span style="background-color:{palette.teal_dim};color:{palette.teal};">&nbsp;PC&nbsp;</span>'
             )

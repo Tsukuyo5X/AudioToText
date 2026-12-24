@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / "release" / "windows" / "AudioToText.exe"
 ICON = Path(__file__).resolve().parent / "AudioToText.ico"
 OUT = ROOT / "release" / "windows" / "AudioToText.msi"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 # Stable across builds so a newer MSI replaces this install.
 UPGRADE_CODE = "{7C3E9A14-6B2F-4E5A-9D11-8F4A2B6C0E31}"
 
@@ -29,6 +29,8 @@ def build() -> Path:
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else EXE
     if not source.is_file():
         raise SystemExit(f"Missing {source}. Build the exe first.")
+    if source.name != "AudioToText.exe":
+        raise ValueError("Build from AudioToText.exe before renaming the release asset")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     if OUT.exists():
         OUT.unlink()
@@ -42,7 +44,9 @@ def build() -> Path:
         VERSION,
         "AudioToText",
     )
+    # Uninstall the old unversioned executable before copying the new one.
     msilib.add_tables(database, msilib.sequence)
+    database.OpenView("UPDATE `InstallExecuteSequence` SET `Sequence`=1501 WHERE `Action`='RemoveExistingProducts'").Execute(None)
     msilib.add_data(
         database,
         "Property",
