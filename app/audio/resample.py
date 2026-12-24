@@ -18,6 +18,13 @@ class StreamResampler:
             return chunk
         if self.src_rate == self.dst_rate or self.src_rate <= 0:
             return np.ascontiguousarray(chunk, dtype=np.float32)
+        # At common capture rates (48/32 kHz), every output sample lands
+        # exactly on an input sample. Keep the stride across callback boundaries.
+        if self.src_rate % self.dst_rate == 0:
+            stride = self.src_rate // self.dst_rate
+            start = self._phase
+            self._phase = (start - chunk.size) % stride
+            return chunk[start::stride].copy()
         data = np.concatenate((self._prev, chunk)) if self._prev.size else chunk
         # Phase is in integer ticks of 1/dst_rate input samples. Retain the
         # last point for interpolation across arbitrary callback boundaries.

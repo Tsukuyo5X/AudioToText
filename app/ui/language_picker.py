@@ -1,148 +1,155 @@
-"""Searchable language list with Auto-detect, pins, and recent choices."""
+"""Keyboard-accessible language chooser using lightweight list items."""
 
-from __future__ import annotations
-
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
-    QScrollArea,
     QVBoxLayout,
-    QWidget,
 )
 
-from app.stt.languages import Language, get_language, search_languages
+from app.stt.languages import get_language, search_languages
 
 
 class LanguagePicker(QDialog):
     chosen = Signal(str)
     pins_changed = Signal(list)
 
-    def __init__(self, current: str, pinned: list[str], recent: list[str], parent=None):
+    def __init__(self, current, pinned, recent, parent=None):
         super().__init__(parent)
-        self.setWindowFlags(Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setFixedSize(440, 520)
+        self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        self.setFixedSize(430, 520)
         self._current = current or "auto"
         self._pinned = list(pinned)
-        self._recent = [code for code in recent if code not in self._pinned and code != "auto"]
+        self._recent = list(recent)
+        self._mms = getattr(parent, "settings", {}).get("backend") == "mms"
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(8)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(10)
+        root.addWidget(QLabel("Spoken language", objectName="heading"))
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Search languages")
-        self.search.textChanged.connect(self._rebuild)
+        self.setFocusProxy(self.search)
+        self.search.setPlaceholderText("Search by language or code")
+        self.search.setAccessibleName("Search languages")
+        self.search.setClearButtonEnabled(True)
         root.addWidget(self.search)
-        self._host = QWidget()
-        self._rows = QVBoxLayout(self._host)
-        self._rows.setContentsMargins(0, 0, 0, 0)
-        self._rows.setSpacing(2)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(self._host)
-        root.addWidget(scroll, 1)
+        self.rows = QListWidget()
+        self.rows.setAccessibleName("Languages")
+        self.rows.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.rows.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        root.addWidget(self.rows, 1)
+        footer = QHBoxLayout()
+        self.pin = QPushButton("Pin")
+        self.pin.clicked.connect(self._toggle_pin)
+        footer.addWidget(self.pin)
+        footer.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel)
+        self.choose = QPushButton("Select")
+        self.choose.setProperty("role", "primary")
+        footer.addWidget(self.choose)
+        root.addLayout(footer)
+        for b in (cancel, self.choose, self.pin):
+            b.setAutoDefault(False)
+        self.search.textChanged.connect(self._rebuild)
+        self.rows.currentItemChanged.connect(self._update_actions)
+        self.rows.itemDoubleClicked.connect(self._select)
+        self.search.returnPressed.connect(self._select)
+        self.choose.clicked.connect(self._select)
+        for key, step in (("Down", 1), ("Up", -1)):
+            shortcut = QShortcut(QKeySequence(key), self.search)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.activated.connect(lambda n=step: self._move(n))
+        for key in ("Return", "Enter"):
+            shortcut = QShortcut(QKeySequence(key), self.rows)
+            shortcut.setContext(Qt.WidgetShortcut)
+            shortcut.activated.connect(self._select)
         self._rebuild()
         self.search.setFocus()
 
-    def _rebuild(self) -> None:
-        while self._rows.count():
-            item = self._rows.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+    def _move(self, step):
+        i = self.rows.currentRow() + step
+        while 0 <= i < self.rows.count():
+            if self.rows.item(i).data(Qt.UserRole):
+                self.rows.setCurrentRow(i)
+                break
+            i += step
+
+    def _rebuild(self):
+        self.rows.clear()
         query = self.search.text().strip()
-        if not query or _auto_matches(query):
-            self._rows.addWidget(self._option_row("auto", "Auto-detect", "Detect each spoken phrase", False))
-        if not query and self._pinned:
-            self._rows.addWidget(self._header("Pinned"))
-            for code in self._pinned:
-                self._add_language(code, pinned=True)
-        if not query and self._recent:
-            self._rows.addWidget(self._header("Recent"))
-            for code in self._recent:
-                self._add_language(code, pinned=False)
         matches = search_languages(query)
-        if matches:
-            self._rows.addWidget(self._header("Languages" if not query else "Matches"))
-            pinned = set(self._pinned)
-            for lang in matches:
-                if not query and lang.code in pinned:
+        seen = set()
+        selected = None
+
+        def add(label, code=None):
+            nonlocal selected
+            row = QListWidgetItem(label)
+            row.setSizeHint(QSize(0, 44 if code else 30))
+            if code:
+                row.setData(Qt.UserRole, code)
+                row.setToolTip(label)
+                seen.add(code)
+                if selected is None or (not query and code == self._current) or code == query.casefold():
+                    selected = row
+            else:
+                row.setFlags(Qt.NoItemFlags)
+            self.rows.addItem(row)
+
+        def group(title, codes):
+            first = True
+            for code in codes:
+                lang = get_language(code)
+                if not lang or code in seen:
                     continue
-                self._add_language(lang.code, pinned=lang.code in pinned)
-        elif query and not _auto_matches(query):
-            note = QLabel("No language matches that search.")
-            note.setObjectName("subtitle")
-            self._rows.addWidget(note)
-        if query and len(query) == 3 and query.isalpha() and get_language(query) is None:
-            self._rows.addWidget(
-                self._option_row(query.lower(), f"Use code {query.lower()}", "For the optional MMS backend", False)
-            )
-        self._rows.addStretch(1)
+                if first:
+                    add(title)
+                    first = False
+                detail = "" if lang.english == lang.native else f"   ·   {lang.native}"
+                add(f"{code.upper()}     {lang.english}{detail}", code)
 
-    def _add_language(self, code: str, pinned: bool) -> None:
-        lang = get_language(code)
-        if lang is None:
-            return
-        self._rows.addWidget(self._language_row(lang, pinned))
+        if not self._mms and query.casefold() in "auto-detect":
+            add("Auto-detect    ·    Each spoken phrase", "auto")
+        if not query:
+            group("Pinned", self._pinned)
+            group("Recent", self._recent)
+        group("Matches" if query else "All languages", (lang.code for lang in matches))
+        if self._mms and len(query) == 3 and query.isalpha() and query.isascii() and not get_language(query):
+            add("Use MMS code " + query.lower(), query.lower())
+        if selected:
+            self.rows.setCurrentItem(selected)
+            self.rows.scrollToItem(selected)
+        else:
+            add("No languages found")
+        self._update_actions()
 
-    def _header(self, text: str) -> QLabel:
-        label = QLabel(text.upper())
-        label.setObjectName("section")
-        return label
+    def _code(self):
+        row = self.rows.currentItem()
+        return row.data(Qt.UserRole) if row else None
 
-    def _option_row(self, code: str, title: str, detail: str, pinned: bool) -> QWidget:
-        del pinned
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(4, 4, 4, 4)
-        button = QPushButton(f"{title}\n{detail}")
-        button.setProperty("role", "ghost")
-        button.setStyleSheet("text-align: left; font-weight: 500;")
-        if code == self._current:
-            button.setProperty("chip", True)
-        button.clicked.connect(lambda checked=False, value=code: self._select(value))
-        layout.addWidget(button, 1)
-        return row
+    def _update_actions(self):
+        code = self._code()
+        self.choose.setEnabled(bool(code))
+        self.pin.setEnabled(bool(code and get_language(code)))
+        self.pin.setText("Unpin" if code in self._pinned else "Pin language")
 
-    def _language_row(self, lang: Language, pinned: bool) -> QWidget:
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        title = lang.english if lang.native == lang.english else f"{lang.english}  ·  {lang.native}"
-        button = QPushButton(f"{lang.code.upper()}   {title}")
-        button.setProperty("role", "ghost")
-        button.setStyleSheet("text-align: left; font-weight: 500;")
-        if lang.rtl:
-            button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        if lang.code == self._current:
-            button.setProperty("chip", True)
-        button.clicked.connect(lambda checked=False, value=lang.code: self._select(value))
-        pin = QPushButton("Pinned" if pinned else "Pin")
-        pin.setProperty("role", "ghost")
-        pin.setFixedWidth(72)
-        pin.clicked.connect(lambda checked=False, value=lang.code: self._toggle_pin(value))
-        layout.addWidget(button, 1)
-        layout.addWidget(pin)
-        return row
-
-    def _select(self, code: str) -> None:
-        self.chosen.emit(code)
-        self.close()
-
-    def _toggle_pin(self, code: str) -> None:
+    def _toggle_pin(self):
+        code = self._code()
         if code in self._pinned:
-            self._pinned = [item for item in self._pinned if item != code]
+            self._pinned.remove(code)
         else:
             self._pinned = [code, *self._pinned][:12]
-        self._recent = [item for item in self._recent if item not in self._pinned]
         self.pins_changed.emit(list(self._pinned))
+        self._current = code
         self._rebuild()
 
-
-def _auto_matches(query: str) -> bool:
-    needle = query.casefold()
-    return needle in "auto" or needle in "auto-detect" or needle in "detect"
+    def _select(self):
+        if code := self._code():
+            self.chosen.emit(code)
+            self.accept()

@@ -137,7 +137,7 @@ class FasterWhisperRecognizer:
             raise RuntimeError(
                 f"{spec.label} is not on this computer yet. Download it from Models."
             )
-        from faster_whisper import WhisperModel
+        from app.stt.whisper import PhraseModel
 
         path = str(weights_dir(model_id, "ct2"))
         attempts = []
@@ -151,7 +151,7 @@ class FasterWhisperRecognizer:
         threads = min(6, max(1, (os.cpu_count() or 4) - 1))
         for device, compute_type in attempts:
             try:
-                self.model = WhisperModel(
+                self.model = PhraseModel(
                     path,
                     device=device,
                     compute_type=compute_type,
@@ -182,6 +182,15 @@ class FasterWhisperRecognizer:
         raise last
 
     def transcribe(self, audio: np.ndarray, language: str | None, *, beam_size: int) -> Recognition | None:
+        # Scope reuse to this phrase, including lazy segment iteration.
+        self.model.single_pass = language is None and beam_size == 1
+        try:
+            return self._decode(audio, language, beam_size)
+        finally:
+            self.model.cached = None
+            self.model.single_pass = False
+
+    def _decode(self, audio, language, beam_size):
         segments, info = self.model.transcribe(
             audio,
             language=language or None,

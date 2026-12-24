@@ -49,6 +49,7 @@ class Pipeline(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.engine = SpeechEngine()
+        self.fast = False
         self.clock = SessionClock()
         self._capture = CaptureSession()
         self._audio: queue.Queue[tuple[np.ndarray, int]] = queue.Queue(maxsize=4000)
@@ -321,6 +322,8 @@ class Pipeline(QObject):
         self.interim_text.emit("")
 
     def _final_beam(self) -> int:
+        if self.fast:
+            return 1
         heavy_cpu = self.engine.compute.device == "cpu" and self._model_id in {"medium", "large-v3"}
         return 3 if heavy_cpu else 5
 

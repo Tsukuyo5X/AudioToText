@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 class ModelController(QObject):
     changed = Signal()
-    progress = Signal(str, int, int, int)
+    progress = Signal(str, int, object, object)
     notice = Signal(str, str)
 
     def __init__(self) -> None:

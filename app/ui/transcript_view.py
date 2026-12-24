@@ -6,8 +6,10 @@ import html
 import re
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QTextBlockFormat, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QLabel, QTextBrowser, QVBoxLayout, QWidget
 
+from app.ui.widgets import SoundArt
 from app.stt.languages import badge_code, is_rtl
 from app.types import Segment, format_clock
 from app.ui.theme import Palette
@@ -20,14 +22,26 @@ class TranscriptView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
-        self.empty = QLabel(
-            "Press Start to transcribe what the computer is playing,\n"
-            "switch to Microphone, or open a recording with Transcribe file.\n\n"
-            "Speech is detected locally, then transcribed on this machine."
-        )
-        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty.setWordWrap(True)
+        self.empty = QWidget()
+        stack = QVBoxLayout(self.empty)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(8)
+        stack.addStretch()
+        self.art = SoundArt()
+        self.heading = QLabel("Ready to transcribe")
+        self.heading.setObjectName("title")
+        self.detail = QLabel("Start live capture or drop an audio or video file here.")
+        self.detail.setObjectName("subtitle")
+        self.detail.setAlignment(Qt.AlignCenter)
+        self.detail.setWordWrap(True)
+        self.detail.setMinimumHeight(42)
+        for item in (self.art, self.heading, self.detail):
+            stack.addWidget(item, 0, Qt.Alignment() if item is self.detail else Qt.AlignCenter)
+        stack.addStretch()
         layout.addWidget(self.empty, 1)
+        self.limit_note = QLabel("Showing the latest 3,000 lines. Export includes all matches.", objectName="hint")
+        self.limit_note.hide()
+        layout.addWidget(self.limit_note)
         self.browser = QTextBrowser()
         self.browser.setOpenExternalLinks(False)
         self.browser.setReadOnly(True)
@@ -43,7 +57,8 @@ class TranscriptView(QWidget):
 
     def set_palette(self, palette: Palette) -> None:
         self._palette = palette
-        self.empty.setStyleSheet(f"color: {palette.muted}; font-size: 15px;")
+        self.art.colors = palette
+        self.art.update()
         self.interim.setStyleSheet(
             f"color: {palette.interim}; font-size: 15px; font-style: italic; padding: 4px 8px;"
         )
@@ -61,26 +76,22 @@ class TranscriptView(QWidget):
     ) -> None:
         palette = self._palette
         filtered = _filter(segments, query)
+        self._matches = len(filtered)
+        self.limit_note.setVisible(self._matches > 3000)
+        blocks = 2 if timestamps or modes or languages else 1
+        self.browser.document().setMaximumBlockCount(3000 * blocks)
         has_body = bool(filtered) or bool(query)
         self.empty.setVisible(not has_body)
         self.browser.setVisible(has_body)
         bar = self.browser.verticalScrollBar()
-        follow = autoscroll and (bar.maximum() - bar.value() < 48 or not self.browser.toPlainText())
+        follow = autoscroll and (bar.maximum() - bar.value() < 48 or self.browser.document().isEmpty())
         previous = bar.value()
         if has_body and palette is not None:
             if not filtered:
                 body = f'<p style="color:{palette.muted};">No lines match that filter.</p>'
             else:
-                hidden = max(0, len(filtered) - 3000)
                 visible = filtered[-3000:]
-                note = ""
-                if hidden:
-                    note = (
-                        f'<p style="color:{palette.faint};font-size:12px;">'
-                        f"Showing the latest 3000 matching lines. Export keeps the full transcript."
-                        f"</p>"
-                    )
-                parts = [note]
+                parts = []
                 for segment in visible:
                     parts.append(
                         _paragraph(
@@ -100,17 +111,18 @@ class TranscriptView(QWidget):
                 bar.setValue(min(previous, bar.maximum()))
         self.set_interim(interim, query)
 
-    def append_line(self, segment, *, timestamps, modes, languages, autoscroll):
+    def append_line(self, segment, *, query="", timestamps, modes, languages, autoscroll):
         """Append without replacing the document or disrupting a text selection."""
-        from PySide6.QtGui import QTextCursor
-
         bar = self.browser.verticalScrollBar()
         previous = bar.value()
         follow = autoscroll and bar.maximum() - previous < 48
+        self._matches += 1
+        if self._matches == 3001:
+            self.limit_note.show()
         cursor = QTextCursor(self.browser.document())
         cursor.movePosition(QTextCursor.MoveOperation.End)
-        cursor.insertBlock()
-        cursor.insertHtml(_paragraph(segment, self._palette, query="", timestamps=timestamps,
+        cursor.insertBlock(QTextBlockFormat(), QTextCharFormat())
+        cursor.insertHtml(_paragraph(segment, self._palette, query=query, timestamps=timestamps,
                                      modes=modes, languages=languages))
         bar.setValue(bar.maximum() if follow else previous)
 

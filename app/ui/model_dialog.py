@@ -6,7 +6,7 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.ui.widgets import Banner
 from app.paths import models_root
 from app.stt.models import (
     MMS_ID,
@@ -57,6 +58,9 @@ class ModelDialog(QDialog):
         self.engine.setObjectName("subtitle")
         self.engine.setWordWrap(True)
         root.addWidget(self.engine)
+        self.message = Banner()
+        root.addWidget(self.message)
+        controller.notice.connect(self.message.set_message)
         self._body = QWidget()
         self._list = QVBoxLayout(self._body)
         self._list.setContentsMargins(0, 0, 0, 0)
@@ -93,8 +97,18 @@ class ModelDialog(QDialog):
                 widget.deleteLater()
         self._bars.clear()
         kind = self.controller.kind_for("whisper")
-        for spec in WHISPER_MODELS:
-            self._list.addWidget(self._card(spec.id, spec.label, spec.summary, f"Multilingual · {spec.size_label}", kind, "whisper", spec.recommended))
+        for spec in sorted(WHISPER_MODELS, key=lambda m: (m.id != self.model_id, not m.recommended)):
+            self._list.addWidget(
+                self._card(
+                    spec.id,
+                    spec.label,
+                    spec.summary,
+                    f"Multilingual · {spec.size_label}",
+                    kind,
+                    "whisper",
+                    spec.recommended,
+                )
+            )
         self._list.addWidget(
             self._card(
                 MMS_ID,
@@ -123,28 +137,34 @@ class ModelDialog(QDialog):
         active = installed and self.model_id == model_id and self.backend == backend
         frame = QFrame()
         frame.setObjectName("card")
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(14, 12, 14, 12)
+        frame.setProperty("active", active)
+        outer = QVBoxLayout(frame)
+        outer.setContentsMargins(16, 13, 16, 13)
+        row = QHBoxLayout()
+        outer.addLayout(row)
+        layout = QVBoxLayout()
+        layout.setSpacing(4)
+        row.addLayout(layout, 1)
         header = QHBoxLayout()
-        name = QLabel(label + ("   ·   Recommended" if recommended else "") + ("   ·   In use" if active else ""))
-        name.setStyleSheet("font-size: 16px; font-weight: 600;")
-        header.addWidget(name, 1)
-        state = QLabel("Downloaded" if installed else "Not downloaded")
-        state.setObjectName("subtitle")
-        header.addWidget(state)
+        header.addWidget(QLabel(label, objectName="label"))
+        if active or recommended or installed:
+            status = "In use" if active else "Installed" if installed else "Recommended"
+            header.addWidget(QLabel(status, objectName="badge"))
+        header.addStretch()
         layout.addLayout(header)
         detail = QLabel(summary)
         detail.setWordWrap(True)
         detail.setObjectName("subtitle")
         layout.addWidget(detail)
         meta_label = QLabel(meta)
-        meta_label.setObjectName("subtitle")
+        meta_label.setObjectName("hint")
         layout.addWidget(meta_label)
         bar = QProgressBar()
+        bar.setTextVisible(False)
         bar.setRange(0, 100)
         bar.setVisible(self.controller.active_download == model_id)
         bar.setValue(self.controller.percent if self.controller.active_download == model_id else 0)
-        layout.addWidget(bar)
+        outer.addWidget(bar)
         self._bars[model_id] = bar
         actions = QHBoxLayout()
         actions.addStretch(1)
@@ -154,9 +174,13 @@ class ModelDialog(QDialog):
             actions.addWidget(cancel)
         elif not installed:
             download = QPushButton("Download")
-            download.setProperty("role", "primary")
-            download.setEnabled(self.controller.compute_known or kind == "mms")
-            download.clicked.connect(lambda checked=False, mid=model_id, k=kind: self.controller.start_download(mid, k))
+            download.setProperty("role", "primary" if self.model_id == model_id else "")
+            download.setEnabled(
+                not self.controller.active_download and (self.controller.compute_known or kind == "mms")
+            )
+            download.clicked.connect(
+                lambda checked=False, mid=model_id, k=kind: self.controller.start_download(mid, k)
+            )
             actions.addWidget(download)
         else:
             if not active:
@@ -165,10 +189,13 @@ class ModelDialog(QDialog):
                 use.clicked.connect(lambda checked=False, mid=model_id, back=backend: self._use(mid, back))
                 actions.addWidget(use)
             delete = QPushButton("Delete")
+            delete.setEnabled(not active or getattr(self.parent(), "_state", "idle") == "idle")
             delete.setProperty("role", "danger")
-            delete.clicked.connect(lambda checked=False, mid=model_id, k=kind, text=label: self._delete(mid, k, text))
+            delete.clicked.connect(
+                lambda checked=False, mid=model_id, k=kind, text=label: self._delete(mid, k, text)
+            )
             actions.addWidget(delete)
-        layout.addLayout(actions)
+        row.addLayout(actions)
         return frame
 
     def _use(self, model_id: str, backend: str) -> None:
@@ -199,7 +226,7 @@ class ModelDialog(QDialog):
             return
         bar.setVisible(True)
         bar.setValue(percent)
-        bar.setFormat(f"{format_bytes(done)} / {format_bytes(total)}")
+        bar.setToolTip(f"{format_bytes(done)} / {format_bytes(total)}")
         bar.setTextVisible(False)
 
     def _open_folder(self) -> None:

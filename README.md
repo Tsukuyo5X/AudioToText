@@ -2,11 +2,27 @@
 
 [Download the latest release](https://github.com/Tsukuyo5X/AudioToText/releases/latest)
 
-## New in 1.1
+## Transcription workspace (1.2)
+
+Choose PC audio or Microphone in the sidebar, then choose a device, language and model. **Balanced** is the default. **Fast** uses a single decoding candidate and can reuse Whisper's audio encoding for language detection. This can reduce accuracy on difficult recordings. The speed selector is available for faster-whisper. Other engines control their own speed.
+
+Drag a recording into the workspace or click **Transcribe file**. With an existing transcript, use the upload icon beside the copy button. The sliders button beside search controls timestamps, source badges, language badges and automatic scrolling.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Enter | Start, pause or resume capture |
+| Ctrl+Shift+Enter | Stop |
+| Ctrl+O | Open a recording |
+| Ctrl+F | Search the transcript |
+| Ctrl+Shift+C | Copy the visible matches |
+
+Use Command in place of Ctrl on macOS. In the language picker, type a name or code, move with the arrow keys and press Enter to select.
+
+## Local recordings
 
 Use **Transcribe file** (Ctrl+O or Command+O) to open a local recording without playing it through the speakers. Common formats include WAV, MP3, FLAC, M4A, MP4, MOV, MKV and WebM. The app reads the first audio track in chunks and detects speech locally. The status line shows the recording position. Stop keeps completed phrases.
 
-File imports append to the existing timeline after confirmation. For standalone captions, save your previous work and clear it first. Timestamps follow decoded audio, so a video with a delayed soundtrack may need a subtitle offset. Choose **Save → WebVTT** for captions without badges, or **JSON** for an array of phrases with start and end in seconds, text, language and mode. A search filter limits exports to matching phrases.
+File imports append to the existing timeline after confirmation. For standalone captions, save your previous work and clear it first. Timestamps follow decoded audio, so a video with a delayed soundtrack may need a subtitle offset. Choose **Export → WebVTT** for captions without badges, or **JSON** for an array of phrases with start and end in seconds, text, language and mode. A search filter limits exports to matching phrases.
 
 ## Overview
 
@@ -120,8 +136,8 @@ Run the AppImage directly, or install the Debian package with `sudo apt install 
 2. Pick a device. **Refresh** reloads the list.
 3. Leave the language on **Auto-detect**, or search and lock one language. Auto-detect runs again for each spoken phrase. Pin languages you use often; recent choices stay near the top.
 4. Open **Models** and download a model if you have not already. **Large v3 Turbo** is the recommended multilingual model. **Large v3** is the most accurate. Tiny, Base, Small, and Medium are lighter multilingual options. English-only weights are not used.
-5. Press **Start**. Pause holds the transcript. Stop ends listening and keeps the text.
-6. **Copy all**, **Clear**, or **Save** as UTF-8 `.txt`, `.md`, or `.srt`.
+5. Press **Start capture**. Pause holds the transcript. Stop ends listening and keeps the text.
+6. **Copy all**, **Clear**, or **Export** as UTF-8 text, Markdown, SubRip, WebVTT or JSON.
 
 The transcript shows finalized lines in the main feed and the phrase still being recognized underneath. You can show or hide timestamps, `[PC]` / `[Mic]` labels, and language badges such as `[EN]` or `[JA]`. Right-to-left text is laid out right to left. Filter the feed, and turn auto-scroll off when you want to read back.
 

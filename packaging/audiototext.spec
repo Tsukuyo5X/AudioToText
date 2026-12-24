@@ -152,8 +152,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "AudioToText",
             "CFBundleDisplayName": "AudioToText",
-            "CFBundleShortVersionString": "1.1.0",
-            "CFBundleVersion": "1.1.0",
+            "CFBundleShortVersionString": "1.2.0",
+            "CFBundleVersion": "1.2.0",
             "NSMicrophoneUsageDescription": "AudioToText uses the microphone for dictation.",
             "NSScreenCaptureUsageDescription": "AudioToText captures system audio from the speakers. Video is not saved.",
             "LSMinimumSystemVersion": "13.0",

@@ -21,6 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "show_mode": True,
     "show_language": True,
     "autoscroll": True,
+    "fast": False,
     "geometry": None,
 }
 

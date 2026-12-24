@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -14,8 +14,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.ui.theme import Palette
-
 
 class SegmentedControl(QWidget):
     changed = Signal(str)
@@ -24,6 +22,7 @@ class SegmentedControl(QWidget):
         super().__init__(parent)
         self._ids = [item[0] for item in options]
         self.setObjectName("segmentHost")
+        self.setAttribute(Qt.WA_StyledBackground)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(4)
@@ -32,6 +31,7 @@ class SegmentedControl(QWidget):
         self._buttons: dict[str, QPushButton] = {}
         for key, label in options:
             button = QPushButton(label)
+            button.setProperty("glyph", key if key in ("pc", "mic") else "bolt" if key == "fast" else "")
             button.setCheckable(True)
             button.setProperty("segment", True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -81,59 +81,107 @@ class StatusDot(QWidget):
 
 
 class LevelMeter(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
+    def __init__(self):
+        super().__init__()
+        self._bars = [0.0] * 128
         self._level = 0.0
-        self._shown = 0.0
-        self._bars = [0.0] * 36
         self._palette = None
-        self.setMinimumHeight(48)
-        self.setMinimumWidth(220)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setFixedHeight(50)
+        self.setMinimumWidth(60)
+        self.setAccessibleName("Audio level")
 
-    def set_palette(self, palette: Palette) -> None:
+    def set_palette(self, palette):
         self._palette = palette
         self.update()
 
-    def set_level(self, value: float) -> None:
-        self._level = max(0.0, min(1.0, float(value)))
+    def set_level(self, value):
+        self._level = max(self._level, value)
 
-    def tick(self) -> None:
-        self._shown = self._shown * 0.62 + self._level * 0.38
-        self._level *= 0.92
-        self._bars.pop(0)
-        self._bars.append(self._shown)
+    def tick(self):
+        if self._level or any(self._bars):
+            self._bars = self._bars[1:] + [self._level]
+            self._level = 0.0
+            self.update()
+
+    def reset(self):
+        self._bars = [0.0] * 128
+        self._level = 0.0
         self.update()
 
-    def paintEvent(self, event) -> None:
-        del event
-        palette = self._palette
+    def paintEvent(self, event):
+        if not self._palette:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = self.rect().adjusted(1, 1, -1, -1)
-        path = QPainterPath()
-        path.addRoundedRect(rect, 12, 12)
-        painter.fillPath(path, QColor(palette.meter if palette else "#10141c"))
-        if palette is not None:
-            painter.setPen(QColor(palette.border))
-            painter.drawRoundedRect(rect, 12, 12)
-        left = 10
-        right = self.width() - 10
-        top = 8
-        bottom = self.height() - 8
-        count = len(self._bars)
-        gap = 3
-        bar_width = max(2, int((right - left - gap * (count - 1)) / count))
-        for index, value in enumerate(self._bars):
-            if value < 0.02:
-                continue
-            height = max(3, int((bottom - top) * value))
-            x = left + index * (bar_width + gap)
-            y = bottom - height
-            color = QColor(palette.teal if palette else "#3ecfb2")
-            if value > 0.72:
-                color = QColor(palette.accent if palette else "#7d8cff")
-            painter.fillRect(x, y, bar_width, height, color)
+        n = min(128, self.width() // 6)
+        for i, v in enumerate(self._bars[-n:]):
+            x = int((i + 0.5) * self.width() / n)
+            half = int(22 * v**0.6)
+            painter.setPen(
+                QPen(
+                    QColor(self._palette.teal if half else self._palette.meter), 3, Qt.SolidLine, Qt.RoundCap
+                )
+            )
+            painter.drawLine(x, 24 - half, x, 25 + half)
+
+
+class SoundArt(QWidget):
+    """Static empty-state artwork. No animation or fake meter readings."""
+
+    def __init__(self):
+        super().__init__()
+        self.setFixedSize(324, 112)
+        self.colors = None
+
+    def paintEvent(self, event):
+        if not self.colors:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        for i in range(-16, 17):
+            for j in range(-5, 6):
+                ink = QColor(self.colors.faint)
+                ink.setAlphaF(max(0, 0.32 * (1 - (i / 16) ** 2 - (j / 6) ** 2)))
+                painter.setPen(QPen(ink, 1.6))
+                painter.drawPoint(162 + i * 10, 56 + j * 10)
+        heights = [
+            0,
+            1,
+            3,
+            6,
+            12,
+            7,
+            4,
+            11,
+            18,
+            30,
+            21,
+            11,
+            6,
+            17,
+            34,
+            44,
+            26,
+            14,
+            10,
+            20,
+            28,
+            15,
+            9,
+            4,
+            13,
+            18,
+            8,
+            4,
+            1,
+            0,
+            0,
+        ]
+        for i, h in enumerate(heights):
+            ink = QColor(self.colors.teal)
+            ink.setAlphaF(1 - 0.84 * abs(i - 15) / 15)
+            painter.setPen(QPen(ink, 5, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(42 + i * 8, 56 - h, 42 + i * 8, 56 + h)
 
 
 class Banner(QFrame):
@@ -144,6 +192,7 @@ class Banner(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 10, 10, 10)
         self._label = QLabel()
+        self._label.setTextFormat(Qt.PlainText)
         self._label.setWordWrap(True)
         self._label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self._label, 1)
