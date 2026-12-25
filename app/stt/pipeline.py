@@ -50,6 +50,9 @@ class Pipeline(QObject):
         super().__init__()
         self.engine = SpeechEngine()
         self.fast = False
+        self.vocals = False
+        self.last_signal = 0.0
+        self.last_speech = 0.0
         self.clock = SessionClock()
         self._capture = CaptureSession()
         self._audio: queue.Queue[tuple[np.ndarray, int]] = queue.Queue(maxsize=4000)
@@ -122,6 +125,19 @@ class Pipeline(QObject):
             self.engine.close()
 
     def _run(self) -> None:
+        # WASAPI uses COM on the thread that opens the stream. PortAudio
+        # initialization during device enumeration happens on another thread.
+        initialized = False
+        if sys.platform == "win32":
+            import ctypes
+            initialized = ctypes.windll.ole32.CoInitializeEx(None, 0) in (0, 1)
+        try:
+            self._run_session()
+        finally:
+            if initialized:
+                ctypes.windll.ole32.CoUninitialize()
+
+    def _run_session(self) -> None:
         try:
             self.status_changed.emit("Loading speech model…")
             compute = self.engine.load(self._model_id, self._backend)
@@ -135,7 +151,7 @@ class Pipeline(QObject):
             if self._recording is not None:
                 self._import_file(self._recording, vad)
                 return
-            segmenter = Segmenter(self.clock.now)
+            segmenter = self._live_segmenter()
             state = _AudioState()
             self._vad_speaking = False
             self._start_capture()
@@ -151,6 +167,14 @@ class Pipeline(QObject):
             self.level_changed.emit(0.0)
             self.interim_text.emit("")
             self.session_ended.emit()
+
+    def _live_segmenter(self):
+        # Continuous accompaniment rarely gives the normal speech gate a pause.
+        if self._mode == "pc" and self.vocals:
+            config = SegmenterConfig(interim_s=1.2, max_speech_s=6.0, end_silence_s=0.45)
+        else:
+            config = SegmenterConfig(interim_s=1.2 if self.engine.compute.device == "cuda" else 2.5)
+        return Segmenter(self.clock.now, config)
 
     def _import_file(self, path: Path, vad: StreamingVAD) -> None:
         offset = self.clock.now()
@@ -241,6 +265,16 @@ class Pipeline(QObject):
             try:
                 item = self._audio.get(timeout=0.05)
             except queue.Empty:
+                # WASAPI can stop delivering buffers when playback ends.
+                if (self._mode == "pc" and segmenter.active
+                        and time.monotonic() - self._last_level >= 0.65):
+                    final = segmenter.flush()
+                    if final:
+                        self._finals.append(final)
+                    self._interim = None
+                    self._vad_speaking = False
+                    self.interim_text.emit("")
+                    vad.reset()
                 continue
             self._feed(item, segmenter, vad, state)
 
@@ -267,8 +301,14 @@ class Pipeline(QObject):
         while state.pending.size >= FRAME:
             frame = state.pending[:FRAME]
             state.pending = state.pending[FRAME:]
-            probability = vad.probability(frame)
-            for job in segmenter.push(frame, self._mark_speech(probability)):
+            if self._mode == "pc" and self.vocals:
+                # Keep digital silence out, even with the speech classifier bypassed.
+                active = float(frame @ frame) > FRAME * (0.001 ** 2)
+            else:
+                active = self._mark_speech(vad.probability(frame))
+            if active:
+                self.last_speech = time.monotonic()
+            for job in segmenter.push(frame, active):
                 if job.kind == "final":
                     self._interim = None
                     self._finals.append(job)
@@ -285,11 +325,15 @@ class Pipeline(QObject):
     def _transcribe(self, job: SpeechJob) -> None:
         try:
             language = self._language
+            previous = self.engine.compute.device
             recognition = self.engine.transcribe(
                 job.audio,
                 language,
                 beam_size=1 if job.kind == "interim" else self._final_beam(),
             )
+            if previous != self.engine.compute.device:
+                self.compute_changed.emit(self.engine.compute.label)
+                self.notice.emit("GPU processing stopped. Continuing on CPU.")
         except Exception as exc:
             if self._mode == "file":
                 raise
@@ -341,6 +385,7 @@ class Pipeline(QObject):
     def _start_capture(self) -> None:
         if self._device is None:
             raise RuntimeError("Choose an audio device first.")
+        self.last_signal = self.last_speech = 0.0
         self._capture.start(self._device, self._on_pcm, self._on_capture_error)
 
     def _on_pcm(self, mono: np.ndarray, rate: int) -> None:
@@ -349,6 +394,8 @@ class Pipeline(QObject):
             if now - self._last_level >= 0.05:
                 self._last_level = now
                 peak = float(np.max(np.abs(mono)))
+                if peak > 0.001:
+                    self.last_signal = now
                 self.level_changed.emit(max(0.0, min(1.0, peak * 1.6)))
         try:
             self._audio.put_nowait((mono, int(rate)))

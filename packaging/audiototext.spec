@@ -52,7 +52,7 @@ if not _rocm_bin.is_dir():
         / "bin"
     )
 if _rocm_bin.is_dir():
-    datas.append((str(_rocm_bin), "rocm/bin"))
+    datas.append((str(_rocm_bin), "_rocm_sdk_libraries_custom/bin"))
 
 if sys.platform == "win32":
     hiddenimports.append("pyaudiowpatch")
@@ -152,8 +152,8 @@ if sys.platform == "darwin":
         info_plist={
             "CFBundleName": "AudioToText",
             "CFBundleDisplayName": "AudioToText",
-            "CFBundleShortVersionString": "1.2.0",
-            "CFBundleVersion": "1.2.0",
+            "CFBundleShortVersionString": "1.2.1",
+            "CFBundleVersion": "1.2.1",
             "NSMicrophoneUsageDescription": "AudioToText uses the microphone for dictation.",
             "NSScreenCaptureUsageDescription": "AudioToText captures system audio from the speakers. Video is not saved.",
             "LSMinimumSystemVersion": "13.0",

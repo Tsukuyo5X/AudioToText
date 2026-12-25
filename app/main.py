@@ -23,12 +23,35 @@ Nothing is uploaded. Models and settings stay in your user data folder.
 
 def main(argv: list[str] | None = None) -> int:
     configure_logging()
+    import logging
+    logging.info("AudioToText %s starting from %s", __version__, sys.executable)
     args = list(sys.argv[1:] if argv is None else argv)
     if "--help" in args or "-h" in args:
         print(HELP)
         return 0
     if "--check" in args:
         return run_check()
+    if "--test-recording" in args:
+        from pathlib import Path
+        from app.stt.engine import SpeechEngine
+        from app.audio.media import media_frames
+        import logging
+        import numpy as np
+        engine = SpeechEngine()
+        try:
+            engine.load("large-v3-turbo", "whisper")
+            frames = []
+            for frame, _, _ in media_frames(Path(args[args.index("--test-recording") + 1]), lambda: False):
+                frames.append(frame)
+                if len(frames) == 39:
+                    break
+            for language, beam in [("en", 1), (None, 1), ("en", 5)]:
+                result = engine.transcribe(np.concatenate(frames), language, beam_size=beam)
+                logging.info("Diagnostic decode on %s, beam %d, text length %d", engine.compute.label,
+                             beam, len(result.text) if result else 0)
+            return 0 if engine.compute.device == "cuda" else 2
+        finally:
+            engine.close()
     if sys.platform == "win32":
         try:
             import ctypes
@@ -45,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     application.setApplicationName("AudioToText")
     application.setOrganizationName("AudioToText")
     window = MainWindow()
+    if "--test-live" in args:
+        from app.live_check import check_live
+        return check_live(application, window, args[args.index("--test-live") + 1])
     window.show()
     if os.environ.get("AUDIOTOTEXT_SMOKE") == "1":
         QTimer.singleShot(800, application.quit)

@@ -84,7 +84,7 @@ fi
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 cat > "$DEBROOT/DEBIAN/control" <<EOF
 Package: audiototext
-Version: 1.2.0
+Version: 1.2.1
 Section: sound
 Priority: optional
 Architecture: ${ARCH}
@@ -103,7 +103,7 @@ if command -v rpmbuild >/dev/null 2>&1; then
   chmod 755 "$RPMROOT/SOURCES/AudioToText"
   cat > "$RPMROOT/SPECS/audiototext.spec" <<'EOF'
 Name: audiototext
-Version: 1.2.0
+Version: 1.2.1
 Release: 1
 Summary: Local multilingual speech to text
 License: Other

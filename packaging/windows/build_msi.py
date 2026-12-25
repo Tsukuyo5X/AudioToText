@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 EXE = ROOT / "release" / "windows" / "AudioToText.exe"
 ICON = Path(__file__).resolve().parent / "AudioToText.ico"
 OUT = ROOT / "release" / "windows" / "AudioToText.msi"
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 # Stable across builds so a newer MSI replaces this install.
 UPGRADE_CODE = "{7C3E9A14-6B2F-4E5A-9D11-8F4A2B6C0E31}"
 

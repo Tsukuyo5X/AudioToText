@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+import sys
 from dataclasses import dataclass
 
 import numpy as np
@@ -59,7 +60,11 @@ class SpeechEngine:
                 if self.compute.weight_kind == "mlx":
                     self._impl = MlxRecognizer(model_id)
                 else:
-                    self._impl = FasterWhisperRecognizer(model_id, self.compute)
+                    if sys.platform == "win32" and self.compute.device == "cuda":
+                        from app.stt.worker import IsolatedRecognizer
+                        self._impl = IsolatedRecognizer(model_id, self.compute)
+                    else:
+                        self._impl = FasterWhisperRecognizer(model_id, self.compute)
                     self.compute = self._impl.compute
             self.model_id = model_id
             self.backend = backend
@@ -79,7 +84,10 @@ class SpeechEngine:
             impl = self._impl
         if impl is None:
             raise RuntimeError("The speech model is not loaded yet.")
-        return impl.transcribe(prepared, language, beam_size=beam_size)
+        result = impl.transcribe(prepared, language, beam_size=beam_size)
+        if hasattr(impl, "compute"):
+            self.compute = impl.compute
+        return result
 
     def close(self) -> None:
         with self._lock:

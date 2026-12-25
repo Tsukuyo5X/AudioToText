@@ -212,6 +212,8 @@ class SoundDeviceCapture:
                 break
             except Exception as exc:
                 last = exc
+                if self._stream is not None:
+                    self._stream.close()
                 self._stream = None
         if self._stream is None:
             raise RuntimeError(f"Could not open the audio device. {last}")

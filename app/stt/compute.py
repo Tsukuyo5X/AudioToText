@@ -99,6 +99,9 @@ def detect_compute() -> ComputeInfo:
     )
 
 
+_dll_handles = {}
+
+
 def _enable_rocm_runtime() -> bool:
     """Make hipBLAS visible before CTranslate2 loads. Returns True when a ROCm bin folder exists."""
     found = False
@@ -108,7 +111,12 @@ def _enable_rocm_runtime() -> bool:
         found = True
         if sys.platform == "win32":
             try:
-                os.add_dll_directory(str(folder))
+                if folder not in _dll_handles:
+                    _dll_handles[folder] = os.add_dll_directory(str(folder))
+                if is_frozen() and (folder / "rocblas/library").is_dir():
+                    os.environ["ROCBLAS_TENSILE_LIBPATH"] = str(folder / "rocblas/library")
+                    os.environ["HIPBLASLT_TENSILE_LIBPATH"] = str(folder / "hipblaslt/library")
+                    return True
             except (AttributeError, OSError):
                 os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
         else:
@@ -119,7 +127,7 @@ def _enable_rocm_runtime() -> bool:
 def _rocm_bin_dirs() -> list[Path]:
     folders: list[Path] = []
     if is_frozen():
-        folders.append(Path(getattr(sys, "_MEIPASS", "")) / "rocm" / "bin")
+        folders.append(Path(getattr(sys, "_MEIPASS", "")) / "_rocm_sdk_libraries_custom" / "bin")
     rocm_path = os.environ.get("ROCM_PATH", "").strip()
     if rocm_path:
         folders.append(Path(rocm_path) / "bin")

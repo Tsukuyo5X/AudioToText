@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import unicodedata
 from pathlib import Path
 
@@ -72,7 +73,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("AudioToText")
+        from app import __version__
+        self.setWindowTitle(f"AudioToText {__version__}")
         self.setMinimumSize(810, 590)
         icon = asset_path("logo.svg")
         if icon.is_file():
@@ -157,6 +159,11 @@ class MainWindow(QMainWindow):
         self.refresh_button.clicked.connect(self.refresh_devices)
         device_row.addWidget(self.refresh_button)
         side.addLayout(device_row)
+        self.vocals = QCheckBox("Music / vocals")
+        self.vocals.setChecked(bool(self.settings.get("vocals", False)))
+        self.vocals.setToolTip("Include singing that speech detection can miss. Instrumental sections may produce incorrect words.")
+        self.vocals.toggled.connect(self._set_vocals)
+        side.addWidget(self.vocals)
 
         side.addSpacing(9)
         rule = QFrame(objectName="rule")
@@ -319,7 +326,21 @@ class MainWindow(QMainWindow):
             hint = "Checks more alternatives for accuracy."
         self.speed_hint.setText(hint)
 
+    def _set_vocals(self, checked):
+        self.settings["vocals"] = checked
+        self._save()
+
     def _elapsed(self):
+        if self._state == "listening" and self.settings["mode"] == "pc":
+            now = time.monotonic()
+            if now - self.pipeline.last_signal > 2:
+                hint = "No audio detected. Check the playback device."
+            elif now - self.pipeline.last_speech > 2:
+                hint = ("Audio detected. Waiting for louder audio." if self.vocals.isChecked()
+                        else "Audio detected. For singing, stop and enable Music / vocals.")
+            else:
+                hint = "Listening for words…"
+            self.transcript.detail.setText(hint)
         t = int(self.pipeline.clock.now())
         self.elapsed.setText(f"{t // 3600:02d}:{t // 60 % 60:02d}:{t % 60:02d}")
 
@@ -484,6 +505,7 @@ class MainWindow(QMainWindow):
         if mode == self.settings["mode"]:
             return
         self.settings["mode"] = mode
+        self.vocals.setVisible(mode == "pc")
         self._save()
         self.refresh_devices()
 
@@ -560,6 +582,7 @@ class MainWindow(QMainWindow):
         self._set_controls()
         self.status_label.setText("Loading speech model…")
         self.pipeline.set_language(self.settings["language"])
+        self.pipeline.vocals = self.vocals.isChecked()
         self.pipeline.fast = self.speed.value() == "fast" and self.settings["backend"] == "whisper"
         self.pipeline.start(
             None if recording else device,
@@ -683,6 +706,8 @@ class MainWindow(QMainWindow):
         self.transcript.detail.setText(detail)
         self.import_button.setVisible(idle)
         self.transcript.art.setVisible(idle or self._state == "listening")
+        self.vocals.setVisible(self.settings["mode"] == "pc")
+        self.vocals.setEnabled(idle)
         self.mode_switch.set_enabled(idle)
         self.device_box.setEnabled(idle)
         self.refresh_button.setEnabled(idle)

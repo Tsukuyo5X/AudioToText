@@ -33,7 +33,7 @@ ln -s /Applications "$STAGE/dmg/Applications"
 pkgbuild \
   --root "$STAGE/payload" \
   --identifier com.audiototext.desktop \
-  --version 1.2.0 \
+  --version 1.2.1 \
   --install-location / \
   "$STAGE/AudioToText.pkg"
 

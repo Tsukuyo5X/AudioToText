@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag that receives the packages
         required: true
-        default: v1.2.0
+        default: v1.2.1
       platform:
         description: Packages to rebuild
         type: choice

@@ -138,3 +138,56 @@ class AudioTests(unittest.TestCase):
             recognizer.transcribe(np.ones(16000), None, beam_size=1)
         self.assertFalse(recognizer.model.single_pass)
         self.assertIsNone(recognizer.model.cached)
+
+class LiveVocalsTests(unittest.TestCase):
+    def test_pc_vocals_skips_silence_and_previews_continuous_audio(self):
+        from unittest.mock import Mock
+        from app.stt.pipeline import Pipeline, _AudioState
+
+        pipe = Pipeline()
+        pipe.vocals = True
+        vad = Mock()
+        segmenter = pipe._live_segmenter()
+        state = _AudioState()
+        pipe._feed((np.zeros(32000, np.float32), 16000), segmenter, vad, state)
+        self.assertIsNone(pipe._interim)
+        self.assertFalse(segmenter.active)
+        signal = np.full(32000, 0.03, np.float32)
+        pipe._feed((signal, 16000), segmenter, vad, state)
+        self.assertIsNotNone(pipe._interim)
+        for _ in range(3):
+            pipe._feed((signal, 16000), segmenter, vad, state)
+        self.assertEqual(len(pipe._finals), 1)
+        vad.probability.assert_not_called()
+        pipe._mode = "mic"
+        vad.probability.return_value = 0.0
+        pipe._feed((signal, 16000), pipe._live_segmenter(), vad, state)
+        vad.probability.assert_called()
+
+
+class WindowsLifecycleTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows audio uses COM")
+    def test_com_release_after_error(self):
+        from app.stt.pipeline import Pipeline
+        pipe = Pipeline()
+        with patch("ctypes.windll.ole32") as ole, patch.object(pipe, "_run_session", side_effect=RuntimeError):
+            ole.CoInitializeEx.return_value = 0
+            with self.assertRaises(RuntimeError):
+                pipe._run()
+            ole.CoInitializeEx.assert_called_once_with(None, 0)
+            ole.CoUninitialize.assert_called_once()
+
+    def test_worker_loss_retries_same_phrase(self):
+        from unittest.mock import Mock
+        from app.stt.worker import IsolatedRecognizer
+        worker = IsolatedRecognizer.__new__(IsolatedRecognizer)
+        worker.model_id = "large-v3-turbo"
+        worker.cpu = None
+        worker.pipe = Mock()
+        worker.pipe.send.side_effect = BrokenPipeError
+        worker.process = Mock()
+        samples = np.ones(16000, dtype=np.float32)
+        with patch("app.stt.engine.FasterWhisperRecognizer") as cpu, self.assertLogs("app.stt.worker"):
+            worker.transcribe(samples, "en", beam_size=1)
+            cpu.return_value.transcribe.assert_called_once_with(samples, "en", beam_size=1)
+            self.assertEqual(cpu.call_args.args[1].device, "cpu")
